@@ -7,9 +7,13 @@ export default function Camera() {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const modelRef = useRef<cocoSsd.ObjectDetection | null>(null);
     const requestRef = useRef<number | null>(null);
-    // const [detectedObjects, setDetectedObjects] = useState<cocoSsd.DetectedObject[]>([]);
+    const objectsRef = useRef<cocoSsd.DetectedObject[]>([]);
     const [isModelLoading, setIsModelLoading] = useState(true);
+    const lastInferenceTime = useRef<number>(0);
     const [error, setError] = useState<string | null>(null);
+
+    // Run detection every 200ms (5 FPS)
+    const INFERENCE_INTERVAL_MS = 200;
 
     useEffect(() => {
         let stream: MediaStream | null = null;
@@ -55,7 +59,6 @@ export default function Camera() {
         startCamera();
 
         const labelObjects = (objects: cocoSsd.DetectedObject[]) => {
-            console.log("Running label:", new Date().toLocaleTimeString());
             const ctx = canvasRef.current?.getContext("2d");
             const video = videoRef.current;
             const canvas = canvasRef.current;
@@ -92,25 +95,22 @@ export default function Camera() {
         };
 
         const detectObjects = async () => {
-            console.log("Running detection:", new Date().toLocaleTimeString());
             if (
                 modelRef.current &&
                 videoRef.current &&
                 canvasRef.current &&
                 videoRef.current.readyState === 4
             ) {
-                const results = await modelRef.current.detect(videoRef.current);
-                // setDetectedObjects(results);
-                labelObjects(results);
+                const now = performance.now();
+
+                if (now - lastInferenceTime.current >= INFERENCE_INTERVAL_MS) {
+                    lastInferenceTime.current = now;
+
+                    objectsRef.current = await modelRef.current.detect(videoRef.current);
+                }
+                labelObjects(objectsRef.current);
             }
 
-            console.log({
-                modelExists: !!modelRef.current,
-                videoExists: !!videoRef.current,
-                canvasExists: !!canvasRef.current,
-                videoReadyState: videoRef.current?.readyState,
-                videoReady: videoRef.current?.readyState === 4,
-            });
             requestRef.current = requestAnimationFrame(detectObjects);
         };
 
