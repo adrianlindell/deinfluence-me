@@ -1,5 +1,5 @@
 import type { Route } from "./+types/home";
-import { Camera } from "../components/Camera";
+import Camera from "../components/Camera";
 
 export function meta({}: Route.MetaArgs) {
   return [
