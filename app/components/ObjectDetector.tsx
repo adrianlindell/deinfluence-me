@@ -1,40 +1,79 @@
 import { useEffect, useRef, useState } from "react";
-import * as tf from '@tensorflow/tfjs';
-import * as cocoSsd from '@tensorflow-models/coco-ssd';
+import { env, pipeline, RawImage } from "@huggingface/transformers";
 
 type ObjectDetectorProps = {
     videoRef: { current: HTMLVideoElement | null };
 };
 
+// Prevent Transformers.js from checking localhost:5173/models/ first
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+// Run detection every 500ms (12.5 FPS)
+const INFERENCE_INTERVAL_MS = 500;
+
+const candidateLabels = [
+    // "an advertising billboard",
+    // "a promotional sale sign",
+    // "a retail advertisement",
+    // "a promotional banner",
+    // "a digital advertising screen",
+    // "a printed advertising poster",
+    // "a branded promotional display",
+    "a human face",
+];
+
+type Detection = {
+    score: number;
+    label: string;
+    box: {
+        xmin: number;
+        ymin: number;
+        xmax: number;
+        ymax: number;
+    };
+};
+
+type OwlDetector = (
+    image: RawImage,
+    candidateLabels: string[],
+    options?: {
+        threshold?: number;
+        top_k?: number;
+    }
+) => Detection[];
+
 export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const modelRef = useRef<cocoSsd.ObjectDetection | null>(null);
+    const detectorRef = useRef<OwlDetector | null>(null);
+    const detectionsRef = useRef<Detection[] | null>(null);
     const requestRef = useRef<number | null>(null);
-    const objectsRef = useRef<cocoSsd.DetectedObject[]>([]);
     const [isModelLoading, setIsModelLoading] = useState(true);
     const lastInferenceTime = useRef<number>(0);
     const [error, setError] = useState<string | null>(null);
 
-    // Run detection every 200ms (5 FPS)
-    const INFERENCE_INTERVAL_MS = 200;
-
     useEffect(() => {
         let isMounted = true;
 
-        async function startTensorflow() {
-            await tf.ready(); // Ensures WebGL/WASM backend is ready
-            const loadedModel = await cocoSsd.load();
-            
+        const frameCanvas = document.createElement("canvas");
+        const frameContext = frameCanvas.getContext("2d");
+
+        async function init() {
+            const detector = await pipeline(
+                "zero-shot-object-detection",
+                "Xenova/owlvit-base-patch32",
+            ) as unknown as OwlDetector;
+
             if (isMounted) {
-                modelRef.current = loadedModel;
+                detectorRef.current = detector;
                 setIsModelLoading(false);
                 requestRef.current = requestAnimationFrame(detectObjects);
             }
         }
 
-        startTensorflow();
+        init();
 
-        const labelObjects = (objects: cocoSsd.DetectedObject[]) => {
+        const labelObjects = (objects: Detection[]) => {
             const ctx = canvasRef.current?.getContext("2d");
             const video = videoRef.current;
             const canvas = canvasRef.current;
@@ -49,24 +88,24 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
 
                 objects.forEach((detectedObject) => {
                     // Label only: "people"
-                    if (detectedObject.class.toLowerCase() == "person") {
-                        const [x, y, width, height] = detectedObject.bbox;
-                        const label = `${detectedObject.class} (${Math.round(detectedObject.score * 100)}%)`;
+                    if (detectedObject.label.toLowerCase() == "a human face") {
+                        const { xmin, ymin, xmax, ymax } = detectedObject.box;
+                        const label = `${detectedObject.label} (${Math.round(detectedObject.score * 100)}%)`;
 
                         // Draw box
                         ctx.fillStyle = "#000000";
-                        const mirroredX = videoWidth - x;
-                        const mirroredWidth = -width;
-                        ctx.fillRect(mirroredX, y, mirroredWidth, height);
+                        const mirroredXMin = videoWidth - xmin;
+                        const mirroredWidth = xmin - xmax;
+                        ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
 
                         // Draw label background
                         ctx.fillStyle = "#00FF00";
                         const textWidth = ctx.measureText(label).width;
-                        ctx.fillRect(mirroredX, y, textWidth + 8, 22);
+                        ctx.fillRect(mirroredXMin, ymin, textWidth + 8, 22);
 
                         // Draw label text
                         ctx.fillStyle = "#000000";
-                        ctx.fillText(label, mirroredX + 4, y + 2);
+                        ctx.fillText(label, mirroredXMin + 4, ymin + 2);
                     }
                 });
             }
@@ -74,9 +113,10 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
 
         const detectObjects = async () => {
             if (
-                modelRef.current &&
                 videoRef.current &&
                 canvasRef.current &&
+                detectorRef.current &&
+                frameContext &&
                 videoRef.current.readyState === 4
             ) {
                 const now = performance.now();
@@ -84,9 +124,34 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                 if (now - lastInferenceTime.current >= INFERENCE_INTERVAL_MS) {
                     lastInferenceTime.current = now;
 
-                    objectsRef.current = await modelRef.current.detect(videoRef.current);
+                    const { videoWidth, videoHeight } = videoRef.current;
+
+                    // Set frame canvas dimensions.
+                    frameCanvas.width = videoWidth;
+                    frameCanvas.height = videoHeight;
+
+                    // Capture the actual video frame.
+                    frameContext.drawImage(
+                        videoRef.current,
+                        0,
+                        0,
+                        videoWidth,
+                        videoHeight
+                    );
+
+                    // Convert the captured frame into a RawImage.
+                    const image = RawImage.fromCanvas(frameCanvas);
+
+                    detectionsRef.current = await detectorRef.current(
+                        image,
+                        candidateLabels,
+                        {
+                            threshold: 0.1,
+                            top_k: 20
+                        }
+                    );
+                    labelObjects(detectionsRef.current);
                 }
-                labelObjects(objectsRef.current);
             }
 
             requestRef.current = requestAnimationFrame(detectObjects);
