@@ -72,24 +72,26 @@ export default function Camera() {
                 ctx.textBaseline = "top";
 
                 objects.forEach((detectedObject) => {
-                    const [x, y, width, height] = detectedObject.bbox;
-                    const label = `${detectedObject.class} (${Math.round(detectedObject.score * 100)}%)`;
-
-                    // Draw box
-                    ctx.strokeStyle = "#00FF00";
-                    ctx.lineWidth = 3;
-                    const mirroredX = videoWidth - x;
-                    const mirroredWidth = -width;
-                    ctx.strokeRect(mirroredX, y, mirroredWidth, height);
-
-                    // Draw label background
-                    ctx.fillStyle = "#00FF00";
-                    const textWidth = ctx.measureText(label).width;
-                    ctx.fillRect(mirroredX, y, textWidth + 8, 22);
-
-                    // Draw label text
-                    ctx.fillStyle = "#000000";
-                    ctx.fillText(label, mirroredX + 4, y + 2);
+                    // Label only: "people"
+                    if (detectedObject.class.toLowerCase() == "person") {
+                        const [x, y, width, height] = detectedObject.bbox;
+                        const label = `${detectedObject.class} (${Math.round(detectedObject.score * 100)}%)`;
+    
+                        // Draw box
+                        ctx.fillStyle = "#000000";
+                        const mirroredX = videoWidth - x;
+                        const mirroredWidth = -width;
+                        ctx.fillRect(mirroredX, y, mirroredWidth, height);
+    
+                        // Draw label background
+                        ctx.fillStyle = "#00FF00";
+                        const textWidth = ctx.measureText(label).width;
+                        ctx.fillRect(mirroredX, y, textWidth + 8, 22);
+    
+                        // Draw label text
+                        ctx.fillStyle = "#000000";
+                        ctx.fillText(label, mirroredX + 4, y + 2);
+                    }
                 });
             }
         };
