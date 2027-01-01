@@ -5,6 +5,8 @@ type ObjectDetectorProps = {
     videoRef: { current: HTMLVideoElement | null };
 };
 
+type BlockMode = 'block' | 'alert' | 'invisible' | 'counterargument';
+
 // Prevent Transformers.js from checking localhost:5173/models/ first
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -13,14 +15,16 @@ env.useBrowserCache = true;
 const INFERENCE_INTERVAL_MS = 500;
 
 const candidateLabels = [
-    // "an advertising billboard",
-    // "a promotional sale sign",
-    // "a retail advertisement",
-    // "a promotional banner",
-    // "a digital advertising screen",
-    // "a printed advertising poster",
-    // "a branded promotional display",
-    "a human face",
+    "a commercial advertisement promoting a product or brand",
+    "a branded promotional advertisement",
+    "a product advertisement with a brand logo",
+    "a retail promotion advertising a product or service",
+    "a sale advertisement displaying a discount or special offer",
+    "a branded marketing poster",
+    "a commercial advertisement with promotional text and branding",
+    "a product advertisement featuring a company logo",
+    "a sponsored advertisement",
+    // "a human face",
 ];
 
 type Detection = {
@@ -55,6 +59,9 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
     useEffect(() => {
         let isMounted = true;
 
+        // TODO: raise this into parent level for dropdown to choose mode
+        const mode: BlockMode = 'block'
+
         const frameCanvas = document.createElement("canvas");
         const frameContext = frameCanvas.getContext("2d");
 
@@ -87,25 +94,43 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                 ctx.textBaseline = "top";
 
                 objects.forEach((detectedObject) => {
-                    // Label only: "people"
-                    if (detectedObject.label.toLowerCase() == "a human face") {
-                        const { xmin, ymin, xmax, ymax } = detectedObject.box;
-                        const label = `${detectedObject.label} (${Math.round(detectedObject.score * 100)}%)`;
-
-                        // Draw box
-                        ctx.fillStyle = "#000000";
-                        const mirroredXMin = videoWidth - xmin;
-                        const mirroredWidth = xmin - xmax;
-                        ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
-
-                        // Draw label background
-                        ctx.fillStyle = "#00FF00";
-                        const textWidth = ctx.measureText(label).width;
-                        ctx.fillRect(mirroredXMin, ymin, textWidth + 8, 22);
-
-                        // Draw label text
-                        ctx.fillStyle = "#000000";
-                        ctx.fillText(label, mirroredXMin + 4, ymin + 2);
+                    const { xmin, ymin, xmax, ymax } = detectedObject.box;
+                    const label = `${detectedObject.label} (${Math.round(detectedObject.score * 100)}%)`;
+                    const mirroredXMin = videoWidth - xmin;
+                    const midpoint = (xmax - xmin) / 2 + videoWidth - xmax;
+                    const mirroredWidth = xmin - xmax;
+                    const textWidth = ctx.measureText(label).width;
+                    const labelX = midpoint - textWidth / 2
+                    
+                    switch (mode) {
+                        // Invisible mode
+                        // Alert mode
+                        // Counterargument mode
+                        // Block mode
+                        case 'block':
+                            // Draw box
+                            ctx.fillStyle = "#000000";
+                            ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
+        
+                            // Draw label background
+                            ctx.fillStyle = "#00FF00";
+                            ctx.fillRect(labelX - 4, ymin, textWidth + 8, 22);
+        
+                            // Draw label text
+                            ctx.fillStyle = "#000000";
+                            ctx.fillText(label, labelX, ymin + 2);
+                        default:
+                            // Draw box
+                            ctx.fillStyle = "#000000";
+                            ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
+        
+                            // Draw label background
+                            ctx.fillStyle = "#00FF00";
+                            ctx.fillRect(labelX - 4, ymin, textWidth + 8, 22);
+        
+                            // Draw label text
+                            ctx.fillStyle = "#000000";
+                            ctx.fillText(label, labelX, ymin + 2);
                     }
                 });
             }
@@ -150,6 +175,9 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                             top_k: 20
                         }
                     );
+
+                    // TODO: Deduplicate identified objects using intersection over union -- some objects can be identified under multiple labels, we only want to label it once ideally for efficient processing
+
                     labelObjects(detectionsRef.current);
                 }
             }
