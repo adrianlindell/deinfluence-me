@@ -80,6 +80,43 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
 
         init();
 
+        function calculateIoU(a: Detection["box"], b: Detection["box"]) {
+            const x1 = Math.max(a.xmin, b.xmin);
+            const y1 = Math.max(a.ymin, b.ymin);
+            const x2 = Math.min(a.xmax, b.xmax);
+            const y2 = Math.min(a.ymax, b.ymax);
+
+            const intersection = Math.max(0, x2 - x1) *
+                                Math.max(0, y2 - y1);
+
+            const areaA = (a.xmax - a.xmin) * (a.ymax - a.ymin);
+            const areaB = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+
+            return intersection / (areaA + areaB - intersection);
+        }
+
+
+        function deduplicateObjects(objects: Detection[], threshold = 0.5) : Detection[] {
+            const sorted = [...objects].sort(
+                (a, b) => b.score - a.score
+            );
+
+            const kept: Detection[] = [];
+
+            for (const detection of sorted) {
+                const duplicate = kept.some(
+                    existing =>
+                        calculateIoU(detection.box, existing.box) >= threshold
+                );
+
+                if (!duplicate) {
+                    kept.push(detection);
+                }
+            }
+
+            return kept;
+        }
+
         const labelObjects = (objects: Detection[]) => {
             const ctx = canvasRef.current?.getContext("2d");
             const video = videoRef.current;
@@ -176,7 +213,7 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                         }
                     );
 
-                    // TODO: Deduplicate identified objects using intersection over union -- some objects can be identified under multiple labels, we only want to label it once ideally for efficient processing
+                    detectionsRef.current = deduplicateObjects(detectionsRef.current);
 
                     labelObjects(detectionsRef.current);
                 }
