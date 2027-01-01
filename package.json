@@ -17,7 +17,8 @@
     "isbot": "^5.1.36",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.5"
+    "react-router": "^8.5.5",
+    "stackblur-canvas": "^3.0.1"
   },
   "devDependencies": {
     "@react-router/dev": "^8.5.5",

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { env, pipeline, RawImage } from "@huggingface/transformers";
+import * as StackBlur from 'stackblur-canvas';
 
 type ObjectDetectorProps = {
     videoRef: { current: HTMLVideoElement | null };
 };
 
-type BlockMode = 'block' | 'alert' | 'invisible' | 'counterargument';
+type BlockMode = 'block' | 'alert' | 'blur' | 'counterargument';
 
 // Prevent Transformers.js from checking localhost:5173/models/ first
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-// Run detection every 500ms (12.5 FPS)
-const INFERENCE_INTERVAL_MS = 500;
+// Run detection every 200ms (5 FPS)
+const INFERENCE_INTERVAL_MS = 200;
 
 const candidateLabels = [
     "a commercial advertisement promoting a product or brand",
@@ -60,7 +61,7 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
         let isMounted = true;
 
         // TODO: raise this into parent level for dropdown to choose mode
-        const mode: BlockMode = 'block'
+        let mode: BlockMode = 'blur'
 
         const frameCanvas = document.createElement("canvas");
         const frameContext = frameCanvas.getContext("2d");
@@ -133,21 +134,55 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                 objects.forEach((detectedObject) => {
                     const { xmin, ymin, xmax, ymax } = detectedObject.box;
                     const label = `${detectedObject.label} (${Math.round(detectedObject.score * 100)}%)`;
-                    const mirroredXMin = videoWidth - xmin;
+                    const mirroredXMin = videoWidth - xmax;
                     const midpoint = (xmax - xmin) / 2 + videoWidth - xmax;
-                    const mirroredWidth = xmin - xmax;
+                    const width = xmax - xmin;
                     const textWidth = ctx.measureText(label).width;
-                    const labelX = midpoint - textWidth / 2
+                    const labelX = midpoint - textWidth / 2;
+                    const height = ymax - ymin;
                     
                     switch (mode) {
-                        // Invisible mode
+                        // Blur mode
+                        // TODO: as part of camera selection, enable mirror/unmirror mode
+                        case 'blur':
+                            const radius = 50;
+
+                            ctx.save();
+
+                            ctx.translate(mirroredXMin + width, 0);
+                            ctx.scale(-1, 1);
+
+                            ctx.drawImage( video,
+                                xmin, ymin, xmax - xmin, height,
+                                0, ymin, width, height
+                            );
+
+                            ctx.restore();
+
+                            StackBlur.canvasRGB(
+                                ctx.canvas,
+                                mirroredXMin,
+                                ymin,
+                                width,
+                                height,
+                                radius
+                            );
+                            
+                            // Draw label background
+                            ctx.fillStyle = "#00FF00";
+                            ctx.fillRect(labelX - 4, ymin, textWidth + 8, 22);
+        
+                            // Draw label text
+                            ctx.fillStyle = "#000000";
+                            ctx.fillText(label, labelX, ymin + 2);
+                            break;
                         // Alert mode
                         // Counterargument mode
                         // Block mode
                         case 'block':
                             // Draw box
                             ctx.fillStyle = "#000000";
-                            ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
+                            ctx.fillRect(mirroredXMin, ymin, width, height);
         
                             // Draw label background
                             ctx.fillStyle = "#00FF00";
@@ -156,10 +191,11 @@ export default function ObjectDetector({ videoRef }: ObjectDetectorProps) {
                             // Draw label text
                             ctx.fillStyle = "#000000";
                             ctx.fillText(label, labelX, ymin + 2);
+                            break;
                         default:
                             // Draw box
                             ctx.fillStyle = "#000000";
-                            ctx.fillRect(mirroredXMin, ymin, mirroredWidth, ymax - ymin);
+                            ctx.fillRect(mirroredXMin, ymin, width, height);
         
                             // Draw label background
                             ctx.fillStyle = "#00FF00";
